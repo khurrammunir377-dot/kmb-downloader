@@ -129,15 +129,16 @@ class DownloadService : Service() {
                 updateNotification(notifId, itemId, "Connecting to server…", 0, indeterminate = true)
 
                 targetUrl = DownloadHelper.resolveDirectStreamIfSpecial(url)
-                val request = DownloadHelper.buildRequest(targetUrl, quality, internalOutputDir, timeRange)
-
                 val existingFiles = internalOutputDir.listFiles()?.map { it.absolutePath }?.toSet() ?: emptySet()
 
                 var lastProgressTime = 0L
                 var lastNotifTime = 0L
                 var lastStatusNotifTime = 0L
+                var locallyTrimmedNeeded = false
 
-                YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
+                suspend fun runYtDlpWithRange(rangeArg: String?) {
+                    val req = DownloadHelper.buildRequest(targetUrl, quality, internalOutputDir, rangeArg)
+                    YoutubeDL.getInstance().execute(req, processId) { progress, _, line ->
                     // Maintain bounded log ring buffer
                     synchronized(logRingBuffer) {
                         if (logRingBuffer.size >= 40) logRingBuffer.removeFirst()
@@ -182,6 +183,21 @@ class DownloadService : Service() {
                         }
                     }
                 }
+                }
+
+                try {
+                    runYtDlpWithRange(timeRange)
+                } catch (ytEx: Throwable) {
+                    if (!timeRange.isNullOrBlank()) {
+                        Log.w(TAG, "Section download failed (${ytEx.message}), retrying full download + local FFmpeg trim")
+                        updateNotification(notifId, itemId, "Downloading full media to trim locally…", 0, indeterminate = true)
+                        DownloadTracker.updateStatus(itemId, "Downloading to trim…")
+                        locallyTrimmedNeeded = true
+                        runYtDlpWithRange(null)
+                    } else {
+                        throw ytEx
+                    }
+                }
 
                 // Identify the downloaded file
                 val currentFiles = internalOutputDir.listFiles() ?: emptyArray()
@@ -195,15 +211,36 @@ class DownloadService : Service() {
                 var sizeString: String? = null
 
                 if (newFile != null && newFile.exists() && newFile.length() > 0) {
-                    finalTitle = newFile.nameWithoutExtension
-                    sizeString = "${String.format("%.1f", newFile.length() / 1048576.0)} MB"
+                    var fileToSave: File = newFile
+                    if (locallyTrimmedNeeded && !timeRange.isNullOrBlank()) {
+                        val parts = timeRange.split("-")
+                        if (parts.size == 2) {
+                            updateNotification(notifId, itemId, "Trimming video section…", 95, indeterminate = true)
+                            DownloadTracker.updateProgress(itemId, 95f, "Trimming ($timeRange)…")
+                            val trimmedRes = com.kmb.downloader.tools.VideoTrimmerHelper.trimMedia(
+                                this@DownloadService,
+                                newFile.absolutePath,
+                                parts[0],
+                                parts[1],
+                                isAudioOnly = (quality == "Audio Only")
+                            )
+                            val trimmedFile = trimmedRes.getOrNull()
+                            if (trimmedFile != null && trimmedFile.exists() && trimmedFile.length() > 0L) {
+                                try { newFile.delete() } catch (_: Throwable) {}
+                                fileToSave = trimmedFile
+                            }
+                        }
+                    }
+
+                    finalTitle = fileToSave.nameWithoutExtension
+                    sizeString = "${String.format("%.1f", fileToSave.length() / 1048576.0)} MB"
 
                     // Save to user public Downloads via MediaStore (Android 10+) or public dir
                     finalPath = DownloadHelper.saveToPublicStorage(
                         this@DownloadService,
-                        newFile,
+                        fileToSave,
                         quality == "Audio Only"
-                    ) ?: newFile.absolutePath
+                    ) ?: fileToSave.absolutePath
 
                     Log.i(TAG, "Download saved successfully at: $finalPath")
                 } else {
@@ -250,12 +287,36 @@ class DownloadService : Service() {
                         Log.i(TAG, "Attempting direct HTTP stream fallback for item $itemId: $fallbackDirectUrl")
                         updateNotification(notifId, itemId, "Direct downloading from CDN…", 0, indeterminate = true)
                         DownloadTracker.updateProgress(itemId, 5f, "Downloading directly…")
-                        val fallbackFile = File(internalOutputDir, "media_${itemId}_${System.currentTimeMillis()}.mp4")
-                        val ok = DownloadHelper.downloadDirectHttp(fallbackDirectUrl, fallbackFile) { prog ->
-                            DownloadTracker.updateProgress(itemId, prog, "Downloading… ${prog.toInt()}%")
-                            updateNotification(notifId, itemId, "Downloading… ${prog.toInt()}%", prog.toInt(), isOngoing = true, indeterminate = false)
+                        var fallbackFile = File(internalOutputDir, "media_${itemId}_${System.currentTimeMillis()}.mp4")
+                        val ok = if (fallbackDirectUrl.contains(".m3u8", ignoreCase = true)) {
+                            val ffRes = com.kmb.downloader.tools.VideoWatermarkHelper.runFFmpegCommand(
+                                this@DownloadService,
+                                listOf("-y", "-i", fallbackDirectUrl, "-c", "copy", "-bsf:a", "aac_adtstoasc", fallbackFile.absolutePath)
+                            )
+                            ffRes.isSuccess && fallbackFile.exists() && fallbackFile.length() > 0L
+                        } else {
+                            DownloadHelper.downloadDirectHttp(fallbackDirectUrl, fallbackFile) { prog ->
+                                DownloadTracker.updateProgress(itemId, prog, "Downloading… ${prog.toInt()}%")
+                                updateNotification(notifId, itemId, "Downloading… ${prog.toInt()}%", prog.toInt(), isOngoing = true, indeterminate = false)
+                            }
                         }
                         if (ok && fallbackFile.exists() && fallbackFile.length() > 0L) {
+                            if (!timeRange.isNullOrBlank()) {
+                                val parts = timeRange.split("-")
+                                if (parts.size == 2) {
+                                    val trimmed = com.kmb.downloader.tools.VideoTrimmerHelper.trimMedia(
+                                        this@DownloadService,
+                                        fallbackFile.absolutePath,
+                                        parts[0],
+                                        parts[1],
+                                        isAudioOnly = (quality == "Audio Only")
+                                    ).getOrNull()
+                                    if (trimmed != null && trimmed.exists() && trimmed.length() > 0L) {
+                                        try { fallbackFile.delete() } catch (_: Throwable) {}
+                                        fallbackFile = trimmed
+                                    }
+                                }
+                            }
                             val savedPath = DownloadHelper.saveToPublicStorage(this@DownloadService, fallbackFile, quality == "Audio Only") ?: fallbackFile.absolutePath
                             val sizeStr = "%.1f MB".format(fallbackFile.length() / (1024f * 1024f))
                             updateDbItem(itemId) { prev ->

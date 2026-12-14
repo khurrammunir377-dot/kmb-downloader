@@ -280,10 +280,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it != "Loading preview…" && it != "Copied link" && it.isNotBlank()
                 } ?: "Downloading…"
 
-                val rawRange = timeRangeOverride ?: if (_trimEnabled.value && _trimStartTime.value.isNotBlank() && _trimEndTime.value.isNotBlank()) {
-                    "${_trimStartTime.value.trim()}-${_trimEndTime.value.trim()}"
+                val rawRange = timeRangeOverride ?: if (_trimEnabled.value && _trimEndTime.value.isNotBlank()) {
+                    val startVal = _trimStartTime.value.trim().ifBlank { "00:00" }
+                    "$startVal-${_trimEndTime.value.trim()}"
                 } else null
-                val timeRange = rawRange?.let { DownloadHelper.normalizeDownloadSections(it) } ?: rawRange
+                if (rawRange != null && DownloadHelper.normalizeDownloadSections(rawRange) == null) {
+                    _message.value = "Invalid trim range. Use mm:ss (e.g. 00:10 to 01:00)"
+                    _isLoading.value = false
+                    return@launch
+                }
+                val timeRange = rawRange?.let { DownloadHelper.normalizeDownloadSections(it) }
 
                 val item = DownloadItem(
                     url = clean,

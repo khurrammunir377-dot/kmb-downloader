@@ -313,83 +313,107 @@ object DownloadHelper {
             return@withContext clean
         }
 
+        val userAgents = listOf(
+            "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)",
+            "WhatsApp/2.24.16.76 A",
+            "facebookexternalhit/1.3 (+http://www.facebook.com/externalhit_uatext.php)",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        )
+
         try {
-            // 1. Follow redirects for lnkd.in or short links
+            // 1. Follow redirects safely using GET (some shorteners reject HEAD)
             var currentUrl = clean
-            for (step in 0 until 5) {
+            for (step in 0 until 6) {
                 val u = java.net.URL(currentUrl)
-                val headConn = (u.openConnection() as java.net.HttpURLConnection).apply {
+                val redirConn = (u.openConnection() as java.net.HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 8000
                     readTimeout = 8000
-                    requestMethod = "HEAD"
-                    setRequestProperty("User-Agent", "facebookexternalhit/1.3 (+http://www.facebook.com/externalhit_uatext.php)")
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", userAgents[0])
                 }
-                val code = headConn.responseCode
-                headConn.disconnect()
-                if (code in 300..399) {
-                    val loc = headConn.getHeaderField("Location") ?: break
+                val code = redirConn.responseCode
+                val loc = redirConn.getHeaderField("Location")
+                redirConn.disconnect()
+                if (code in 300..399 && !loc.isNullOrBlank()) {
                     currentUrl = if (loc.startsWith("http")) loc else java.net.URL(u, loc).toString()
                 } else {
                     break
                 }
             }
 
-            // 2. Fetch page HTML using social crawler User-Agent (bypasses authwall)
-            val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 10000
-                readTimeout = 12000
-                setRequestProperty("User-Agent", "facebookexternalhit/1.3 (+http://www.facebook.com/externalhit_uatext.php)")
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-            }
+            // 2. Try multiple crawler/browser User-Agents until we extract a valid stream
+            for (ua in userAgents) {
+                try {
+                    val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 10000
+                        readTimeout = 12000
+                        setRequestProperty("User-Agent", ua)
+                        setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                        setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                    }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val html = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    conn.disconnect()
+                    if (code !in 200..299 || html.isBlank()) continue
 
-            val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            conn.disconnect()
-
-            if (html.isBlank()) return@withContext null
-
-            // 3. Check for og:video, og:video:secure_url, or og:video:url
-            val ogVideoRegex = Regex("<meta\\s+[^>]*property=[\"']og:video(?::secure_url|:url)?[\"'][^>]*content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
-            val ogMatch = ogVideoRegex.find(html)?.groupValues?.get(1)
-            if (!ogMatch.isNullOrBlank()) {
-                val unescaped = unescapeHtmlAndJson(ogMatch)
-                if (unescaped.startsWith("http")) return@withContext unescaped
-            }
-
-            // 4. Check for data-sources in video tag
-            val dataSourcesRegex = Regex("data-sources=[\"'](\\[[^\\]]+\\])[\"']", RegexOption.IGNORE_CASE)
-            val dsMatch = dataSourcesRegex.find(html)?.groupValues?.get(1)
-            if (!dsMatch.isNullOrBlank()) {
-                val srcRegex = Regex("[\"']src[\"']\\s*:\\s*[\"']([^\"']+)[\"']")
-                val src = srcRegex.find(unescapeHtmlAndJson(dsMatch))?.groupValues?.get(1)
-                if (!src.isNullOrBlank() && src.startsWith("http")) {
-                    return@withContext unescapeHtmlAndJson(src)
+                    val extracted = extractLinkedInStreamFromHtml(html)
+                    if (!extracted.isNullOrBlank()) {
+                        return@withContext extracted
+                    }
+                } catch (uaEx: Exception) {
+                    Log.w(TAG, "LinkedIn fetch failed with UA=$ua: ${uaEx.message}")
                 }
             }
-
-            // 5. Check for any dms.licdn.com video URL in HTML / script tags
-            val dmsRegex = Regex("(https://dms\\.licdn\\.com/[^\"'\\s<>&]+(?:mp4|m3u8|playlist)[^\"'\\s<>&]*)", RegexOption.IGNORE_CASE)
-            val dmsMatch = dmsRegex.find(html)?.groupValues?.get(1)
-            if (!dmsMatch.isNullOrBlank()) {
-                val unescaped = unescapeHtmlAndJson(dmsMatch)
-                if (unescaped.startsWith("http")) return@withContext unescaped
-            }
-
-            // 6. Generic dms.licdn.com stream regex
-            val genericDms = Regex("(https://dms\\.licdn\\.com/playlist/vid/[^\"'\\s<>&]+)", RegexOption.IGNORE_CASE)
-            val genMatch = genericDms.find(html)?.groupValues?.get(1)
-            if (!genMatch.isNullOrBlank()) {
-                val unescaped = unescapeHtmlAndJson(genMatch)
-                if (unescaped.startsWith("http")) return@withContext unescaped
-            }
-
             null
         } catch (e: Exception) {
             Log.e(TAG, "Failed to resolve LinkedIn stream: ${e.message}", e)
             null
         }
+    }
+
+    private fun extractLinkedInStreamFromHtml(html: String): String? {
+        val candidates = mutableListOf<String>()
+
+        // A. data-sources JSON array
+        val dsRegex = Regex("""data-sources\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        for (m in dsRegex.findAll(html)) {
+            val decoded = unescapeHtmlAndJson(m.groupValues[1])
+            val srcRegex = Regex("""["']src["']\s*:\s*["']([^"']+)["']""")
+            for (s in srcRegex.findAll(decoded)) {
+                val u = unescapeHtmlAndJson(s.groupValues[1])
+                if (u.startsWith("http")) candidates.add(u)
+            }
+        }
+
+        // B. OpenGraph video meta tags
+        val ogRegex = Regex("""<meta\s+[^>]*property=["']og:video(?::secure_url|:url)?["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        for (m in ogRegex.findAll(html)) {
+            val u = unescapeHtmlAndJson(m.groupValues[1])
+            if (u.startsWith("http")) candidates.add(u)
+        }
+
+        // C. JSON-LD contentUrl / embedUrl
+        val jsonLdRegex = Regex("""["']contentUrl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        for (m in jsonLdRegex.findAll(html)) {
+            val u = unescapeHtmlAndJson(m.groupValues[1])
+            if (u.startsWith("http")) candidates.add(u)
+        }
+
+        // D. Direct licdn.com video/playlist URLs in page HTML/scripts
+        val licdnRegex = Regex("""(https://(?:dms|dms-uploads|media)\.licdn\.com/[^"'\s<>\]+(?:mp4|m3u8|playlist/vid)[^"'\s<>\]*)""", RegexOption.IGNORE_CASE)
+        for (m in licdnRegex.findAll(html)) {
+            val u = unescapeHtmlAndJson(m.groupValues[1])
+            if (u.startsWith("http")) candidates.add(u)
+        }
+
+        if (candidates.isEmpty()) return null
+        // Prefer direct MP4 over HLS m3u8
+        return candidates.firstOrNull { it.contains(".mp4", ignoreCase = true) || it.contains("/mp4-", ignoreCase = true) }
+            ?: candidates.firstOrNull { it.contains(".m3u8", ignoreCase = true) }
+            ?: candidates.firstOrNull()
     }
 
     private fun unescapeHtmlAndJson(input: String): String {
@@ -398,7 +422,7 @@ object DownloadHelper {
             .replace("&#39;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace("\\u0026", "&")
+            .replace("\\u0026", "&").replace("\\u002F", "/").replace("\\u002f", "/")
             .replace("\\/", "/")
     }
 

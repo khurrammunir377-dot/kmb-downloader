@@ -112,6 +112,50 @@ object VideoTrimmerHelper {
         val ext = if (isAudioOnly) "m4a" else "mp4"
         val tempOutput = File(context.cacheDir, "kmb_trim_${System.currentTimeMillis()}.$ext")
 
+        // Fast, frame-accurate FFmpeg trim first (handles all codecs & keyframes reliably)
+        try {
+            val startSec = String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)
+            val ffArgs = mutableListOf("-y", "-ss", startSec)
+            if (endMs > startMs) {
+                val durSec = String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)
+                ffArgs.addAll(listOf("-t", durSec))
+            }
+            ffArgs.addAll(listOf("-i", inputFile.absolutePath))
+            if (isAudioOnly) {
+                ffArgs.addAll(listOf("-vn", "-c:a", "aac", "-b:a", "192k", tempOutput.absolutePath))
+            } else {
+                ffArgs.addAll(listOf("-c", "copy", "-avoid_negative_ts", "make_zero", tempOutput.absolutePath))
+            }
+            val copyRes = VideoWatermarkHelper.runFFmpegCommand(context, ffArgs)
+            if (copyRes.isSuccess && tempOutput.exists() && tempOutput.length() > 1024L) {
+                saveTrimmedToGallery(context, tempOutput, isAudioOnly)
+                if (isTempInput) try { inputFile.delete() } catch (_: Exception) {}
+                return@withContext Result.success(tempOutput)
+            }
+            if (!isAudioOnly) {
+                tempOutput.delete()
+                val reArgs = mutableListOf("-y", "-ss", startSec)
+                if (endMs > startMs) {
+                    val durSec = String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)
+                    reArgs.addAll(listOf("-t", durSec))
+                }
+                reArgs.addAll(listOf(
+                    "-i", inputFile.absolutePath,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
+                    "-c:a", "aac", "-b:a", "128k",
+                    tempOutput.absolutePath
+                ))
+                val reRes = VideoWatermarkHelper.runFFmpegCommand(context, reArgs)
+                if (reRes.isSuccess && tempOutput.exists() && tempOutput.length() > 1024L) {
+                    saveTrimmedToGallery(context, tempOutput, false)
+                    if (isTempInput) try { inputFile.delete() } catch (_: Exception) {}
+                    return@withContext Result.success(tempOutput)
+                }
+            }
+        } catch (ffEx: Throwable) {
+            Log.w(TAG, "FFmpeg trim fallback to MediaExtractor: ${ffEx.message}")
+        }
+
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
 
@@ -152,8 +196,9 @@ object VideoTrimmerHelper {
 
             muxer.start()
 
-            // Seek to start position
+            // Seek to sync frame at or before startUs and keep the keyframe so muxed video is never corrupted
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            var startedWriting = false
 
             while (true) {
                 bufferInfo.offset = 0
@@ -170,10 +215,17 @@ object VideoTrimmerHelper {
 
                 bufferInfo.flags = extractor.sampleFlags
                 val trackIndex = extractor.sampleTrackIndex
-
                 val dstTrack = indexMap[trackIndex]
-                if (dstTrack != null && bufferInfo.presentationTimeUs >= startUs) {
-                    muxer.writeSampleData(dstTrack, dstBuf, bufferInfo)
+                if (dstTrack != null) {
+                    if (!startedWriting) {
+                        val isSync = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                        if (isAudioOnly || isSync || bufferInfo.presentationTimeUs >= startUs) {
+                            startedWriting = true
+                        }
+                    }
+                    if (startedWriting) {
+                        muxer.writeSampleData(dstTrack, dstBuf, bufferInfo)
+                    }
                 }
                 extractor.advance()
             }

@@ -134,6 +134,22 @@ fun AiStudioScreen(
             desc = "Reframe 16:9 widescreen videos into vertical format with blurred borders",
             icon = Icons.Default.CropPortrait,
             gradient = listOf(Color(0xFFF43F5E), Color(0xFFFB923C))
+        ),
+        StudioItem(
+            tool = StudioTool.SCREEN_RECORDER,
+            title = "Screen Recorder",
+            tag = "Area & Audio",
+            desc = "Record full screen or custom area with Mic, Internal Audio, or both",
+            icon = Icons.Default.ScreenShare,
+            gradient = listOf(Color(0xFF00D4FF), Color(0xFF2563EB))
+        ),
+        StudioItem(
+            tool = StudioTool.VOICE_RECORDER,
+            title = "Lock-Screen Voice Recorder",
+            tag = "Screen-Off Audio",
+            desc = "High-quality voice recorder that keeps recording even when screen is locked",
+            icon = Icons.Default.Mic,
+            gradient = listOf(Color(0xFF10B981), Color(0xFF06B6D4))
         )
     )
 
@@ -253,6 +269,8 @@ fun AiStudioScreen(
                     StudioTool.AUDIO_STUDIO -> AudioStudioToolView(snackbarHostState)
                     StudioTool.MEDIA_TRIMMER -> UniversalTrimmerView(snackbarHostState)
                     StudioTool.SHORTS_REFRAME -> ShortsReframeView(snackbarHostState)
+                    StudioTool.SCREEN_RECORDER -> ScreenRecorderView(snackbarHostState)
+                    StudioTool.VOICE_RECORDER -> VoiceRecorderView(snackbarHostState)
                 }
             }
         }

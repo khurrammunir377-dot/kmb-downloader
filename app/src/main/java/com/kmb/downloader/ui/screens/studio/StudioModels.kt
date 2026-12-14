@@ -66,7 +66,9 @@ enum class StudioTool {
     TEXT_ERASER,
     AUDIO_STUDIO,
     MEDIA_TRIMMER,
-    SHORTS_REFRAME
+    SHORTS_REFRAME,
+    SCREEN_RECORDER,
+    VOICE_RECORDER
 }
 
 data class StudioItem(
