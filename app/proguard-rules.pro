@@ -12,5 +12,17 @@
 -keep interface com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 
-# App database entities
+# App database entities & Room
 -keep class com.kmb.downloader.data.** { *; }
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+
+# Google ML Kit & Play Services
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+# Kotlin Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**

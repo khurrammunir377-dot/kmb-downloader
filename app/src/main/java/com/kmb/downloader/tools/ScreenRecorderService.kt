@@ -358,7 +358,7 @@ class ScreenRecorderService : Service() {
                     val readInt = internalRec.read(intBuf, 0, intBuf.size)
                     val readMic = if (micRec != null) micRec.read(micBuf, 0, micBuf.size) else 0
                     if (isPausedFlag) {
-                        delay(40)
+                        // Drain buffers while paused so audio stays in sync after resume
                         continue
                     }
                     val count = max(readInt, 0)
@@ -760,6 +760,11 @@ class ScreenRecorderService : Service() {
         timerJob?.cancel()
         removeFloatingControls()
         cleanupHardware()
+        if (ScreenRecorderManager.state.value.isRecording) {
+            ScreenRecorderManager.update {
+                it.copy(isRecording = false, isPaused = false, isProcessing = false, statusText = "Ready to record")
+            }
+        }
         serviceJob.cancel()
         super.onDestroy()
     }

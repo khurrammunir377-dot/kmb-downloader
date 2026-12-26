@@ -13,8 +13,8 @@ android {
         applicationId = "com.kmb.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 36
-        versionName = "4.0.8"
+        versionCode = 37
+        versionName = "4.0.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -40,7 +40,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

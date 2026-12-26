@@ -309,6 +309,11 @@ class VoiceRecorderService : Service() {
     override fun onDestroy() {
         timerJob?.cancel()
         cleanup()
+        if (VoiceRecorderManager.state.value.isRecording) {
+            VoiceRecorderManager.update {
+                it.copy(isRecording = false, isPaused = false, statusText = "Ready — keeps recording even when screen is locked")
+            }
+        }
         serviceJob.cancel()
         super.onDestroy()
     }

@@ -33,11 +33,20 @@ import com.kmb.downloader.tools.VoiceRecorderManager
 import com.kmb.downloader.tools.VoiceRecorderService
 import com.kmb.downloader.ui.theme.KmbPrimary
 import com.kmb.downloader.ui.theme.KmbSecondary
+import kotlinx.coroutines.launch
 
 @Composable
 fun VoiceRecorderView(snackbarHostState: SnackbarHostState) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by VoiceRecorderManager.state.collectAsState()
+    var recentRecordings by remember { mutableStateOf<List<RecentRecordingItem>>(emptyList()) }
+
+    LaunchedEffect(uiState.lastSavedPath, uiState.isRecording) {
+        if (!uiState.isRecording) {
+            recentRecordings = loadRecentRecordings(context, isVideo = false, namePrefix = "KMB_Voice_")
+        }
+    }
 
     LaunchedEffect(uiState.error) {
         uiState.error?.let {
@@ -219,6 +228,18 @@ fun VoiceRecorderView(snackbarHostState: SnackbarHostState) {
                     )
                 }
             }
+        }
+
+        item {
+            RecentRecordingsCard(
+                title = "Recent Voice Recordings",
+                items = recentRecordings,
+                onRefresh = {
+                    scope.launch {
+                        recentRecordings = loadRecentRecordings(context, isVideo = false, namePrefix = "KMB_Voice_")
+                    }
+                }
+            )
         }
     }
 }

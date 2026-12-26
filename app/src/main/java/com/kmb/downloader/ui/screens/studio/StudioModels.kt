@@ -164,3 +164,159 @@ fun getPathFromUri(context: Context, uri: Uri): String? {
         null
     }
 }
+
+data class RecentRecordingItem(
+    val uri: Uri,
+    val name: String,
+    val sizeBytes: Long,
+    val mimeType: String
+)
+
+suspend fun loadRecentRecordings(
+    context: Context,
+    isVideo: Boolean,
+    namePrefix: String
+): List<RecentRecordingItem> = withContext(Dispatchers.IO) {
+    val results = mutableListOf<RecentRecordingItem>()
+    val mime = if (isVideo) "video/mp4" else "audio/mp4"
+    try {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val collection = if (isVideo) {
+                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
+            val proj = arrayOf(
+                android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE
+            )
+            val sel = "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+            val args = arrayOf("$namePrefix%")
+            val sort = "${android.provider.MediaStore.MediaColumns.DATE_ADDED} DESC"
+            context.contentResolver.query(collection, proj, sel, args, sort)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.SIZE)
+                while (cursor.moveToNext() && results.size < 10) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: continue
+                    val size = cursor.getLong(sizeCol)
+                    val itemUri = android.content.ContentUris.withAppendedId(collection, id)
+                    results.add(RecentRecordingItem(itemUri, name, size, mime))
+                }
+            }
+        } else {
+            val dir = File(
+                android.os.Environment.getExternalStoragePublicDirectory(
+                    if (isVideo) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_MUSIC
+                ),
+                "KMB Downloader"
+            )
+            dir.listFiles()
+                ?.filter { it.isFile && it.name.startsWith(namePrefix) }
+                ?.sortedByDescending { it.lastModified() }
+                ?.take(10)
+                ?.forEach { file ->
+                    results.add(RecentRecordingItem(Uri.fromFile(file), file.name, file.length(), mime))
+                }
+        }
+    } catch (_: Throwable) {}
+    results
+}
+
+private fun toShareableUri(context: Context, uri: Uri): Uri {
+    if (uri.scheme == "file") {
+        val f = File(uri.path ?: return uri)
+        return androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            f
+        )
+    }
+    return uri
+}
+
+fun playRecording(context: Context, item: RecentRecordingItem) {
+    try {
+        val viewUri = toShareableUri(context, item.uri)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(viewUri, item.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Play Recording"))
+    } catch (_: Throwable) {
+        Toast.makeText(context, "No player found for this file", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun shareRecording(context: Context, item: RecentRecordingItem) {
+    try {
+        val shareUri = toShareableUri(context, item.uri)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = item.mimeType
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Recording"))
+    } catch (_: Throwable) {
+        Toast.makeText(context, "Unable to share recording", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+fun RecentRecordingsCard(
+    title: String,
+    items: List<RecentRecordingItem>,
+    onRefresh: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0E223D).copy(alpha = 0.7f)),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = KmbPrimary, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (items.isEmpty()) {
+                Text(
+                    "No recordings yet. Your saved clips will appear here.",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.6f)
+                )
+            } else {
+                items.forEach { rec ->
+                    val sizeMb = String.format(java.util.Locale.US, "%.1f MB", rec.sizeBytes / (1024f * 1024f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF071426))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rec.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(sizeMb, fontSize = 11.sp, color = KmbSecondary)
+                        }
+                        IconButton(onClick = { playRecording(context, rec) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = KmbPrimary, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { shareRecording(context, rec) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

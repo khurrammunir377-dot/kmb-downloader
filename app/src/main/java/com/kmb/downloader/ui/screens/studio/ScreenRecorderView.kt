@@ -31,7 +31,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +62,15 @@ import kotlin.math.roundToInt
 @Composable
 fun ScreenRecorderView(snackbarHostState: SnackbarHostState) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by ScreenRecorderManager.state.collectAsState()
+    var recentRecordings by remember { mutableStateOf<List<RecentRecordingItem>>(emptyList()) }
+
+    LaunchedEffect(uiState.lastSavedPath, uiState.isProcessing) {
+        if (!uiState.isProcessing) {
+            recentRecordings = loadRecentRecordings(context, isVideo = true, namePrefix = "KMB_Screen_")
+        }
+    }
 
     var isFullScreen by remember { mutableStateOf(true) }
     var audioMode by remember { mutableStateOf(ScreenAudioMode.MICROPHONE) }
@@ -324,7 +334,7 @@ fun ScreenRecorderView(snackbarHostState: SnackbarHostState) {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp), tint = KmbPrimary)
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp), tint = KmbPrimary)
                             Spacer(Modifier.width(6.dp))
                             Text("Pick Area Over Other Apps", color = KmbPrimary, fontSize = 12.sp)
                         }
@@ -416,6 +426,18 @@ fun ScreenRecorderView(snackbarHostState: SnackbarHostState) {
                     }
                 }
             }
+        }
+
+        item {
+            RecentRecordingsCard(
+                title = "Recent Screen Recordings",
+                items = recentRecordings,
+                onRefresh = {
+                    scope.launch {
+                        recentRecordings = loadRecentRecordings(context, isVideo = true, namePrefix = "KMB_Screen_")
+                    }
+                }
+            )
         }
     }
 }

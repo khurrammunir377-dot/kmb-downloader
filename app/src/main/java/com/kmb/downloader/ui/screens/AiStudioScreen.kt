@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -140,7 +141,7 @@ fun AiStudioScreen(
             title = "Screen Recorder",
             tag = "Area & Audio",
             desc = "Record full screen or custom area with Mic, Internal Audio, or both",
-            icon = Icons.Default.ScreenShare,
+            icon = Icons.AutoMirrored.Filled.ScreenShare,
             gradient = listOf(Color(0xFF00D4FF), Color(0xFF2563EB))
         ),
         StudioItem(
@@ -242,14 +243,23 @@ fun AiStudioScreen(
                                 )
                             }
 
+                            val freeCoreTools = setOf(
+                                StudioTool.SCREEN_RECORDER,
+                                StudioTool.VOICE_RECORDER,
+                                StudioTool.MEDIA_TRIMMER,
+                                StudioTool.PHOTO_OCR,
+                                StudioTool.BG_REMOVER,
+                                StudioTool.AUDIO_STUDIO,
+                                StudioTool.VIDEO_CLIPPER
+                            )
                             items(studioItems) { item ->
                                 StudioFeatureCard(
                                     item = item,
                                     onClick = {
-                                        if (!proState.isPro) {
-                                            showReferralDialog = true
-                                        } else {
+                                        if (item.tool in freeCoreTools || proState.isPro) {
                                             activeTool = item.tool
+                                        } else {
+                                            showReferralDialog = true
                                         }
                                     }
                                 )

@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -290,7 +290,7 @@ fun WhatsAppStatusScreen(
                             .background(WhatsAppGreen),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -509,7 +509,7 @@ fun WhatsAppStatusScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.15f)),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Icon(Icons.Default.Chat, contentDescription = null, tint = Color.White)
+                                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color.White)
                                     Spacer(Modifier.width(6.dp))
                                     Text("Open WhatsApp", color = Color.White)
                                 }
@@ -553,7 +553,7 @@ fun WhatsAppStatusScreen(
                         modifier = Modifier.size(32.dp).clip(CircleShape).background(WhatsAppGreen),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
