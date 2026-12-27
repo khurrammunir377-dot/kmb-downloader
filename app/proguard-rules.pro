@@ -2,6 +2,8 @@
 -keep class com.yausername.** { *; }
 -keep interface com.yausername.** { *; }
 -dontwarn com.yausername.**
+-keep class org.apache.commons.** { *; }
+-dontwarn org.apache.commons.**
 
 -keep class io.github.junkfood02.** { *; }
 -keep interface io.github.junkfood02.** { *; }
