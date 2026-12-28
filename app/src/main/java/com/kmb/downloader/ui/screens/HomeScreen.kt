@@ -158,6 +158,7 @@ fun HomeScreen(
     var itemToTrim by remember { mutableStateOf<DownloadItem?>(null) }
     var audioStudioItem by remember { mutableStateOf<DownloadItem?>(null) }
     var detailsItemToShow by remember { mutableStateOf<MediaDetailsInfo?>(null) }
+    var itemToPlay by remember { mutableStateOf<DownloadItem?>(null) }
     var selectedMediaTab by remember { mutableIntStateOf(0) }
     val proState by ReferralManager.proState.collectAsState()
 
@@ -895,7 +896,7 @@ fun HomeScreen(
                         CompactDownloadHistoryCard(
                             item = item,
                             liveProgress = liveP,
-                            onPlay = { viewModel.openFile(context, item) },
+                            onPlay = { itemToPlay = item },
                             onShare = { viewModel.shareFile(context, item) },
                             onTrim = {
                                 if (!proState.isPro) {
@@ -926,7 +927,7 @@ fun HomeScreen(
                                     filePath = item.filePath,
                                     description = cleanDesc,
                                     thumbnail = item.thumbnail,
-                                    onPlay = if (item.status == "Completed") { { viewModel.openFile(context, item) } } else null,
+                                    onPlay = if (item.status == "Completed") { { itemToPlay = item } } else null,
                                     onShare = if (item.status == "Completed") { { viewModel.shareFile(context, item) } } else null,
                                     onTrim = if (item.status == "Completed") {
                                         {
@@ -1035,7 +1036,7 @@ fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = KmbSecondary)
                     Spacer(Modifier.width(8.dp))
-                    Text("KMB Downloader v4.0.10", fontWeight = FontWeight.Bold)
+                    Text("KMB Downloader v4.0.11", fontWeight = FontWeight.Bold)
                 }
             },
             text = {
@@ -1190,6 +1191,123 @@ fun HomeScreen(
                 }
             }
         )
+    }
+
+    // In-App Media Player Dialog (works with all MediaStore & file URIs without cross-app permission issues)
+    itemToPlay?.let { playerItem ->
+        val mediaUri = remember(playerItem.filePath) {
+            val p = playerItem.filePath
+            when {
+                p.isNullOrBlank() -> null
+                p.startsWith("content://") -> Uri.parse(p)
+                else -> Uri.fromFile(java.io.File(p))
+            }
+        }
+        val isAudio = playerItem.quality == "Audio Only" ||
+            playerItem.filePath?.endsWith(".m4a", true) == true ||
+            playerItem.filePath?.endsWith(".mp3", true) == true
+
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { itemToPlay = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .padding(vertical = 24.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF071426)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, KmbPrimary.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = playerItem.title.ifBlank { "Playing Media" },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { itemToPlay = null }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (mediaUri != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (isAudio) 140.dp else 360.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.Black),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { ctx ->
+                                    android.widget.VideoView(ctx).apply {
+                                        setVideoURI(mediaUri)
+                                        val mc = android.widget.MediaController(ctx)
+                                        mc.setAnchorView(this)
+                                        setMediaController(mc)
+                                        setOnErrorListener { _, _, _ ->
+                                            Toast.makeText(ctx, "Playback error — try Open External", Toast.LENGTH_SHORT).show()
+                                            true
+                                        }
+                                        setOnPreparedListener { mp ->
+                                            mp.isLooping = false
+                                            start()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (isAudio) {
+                                Icon(
+                                    Icons.Default.MusicNote,
+                                    contentDescription = null,
+                                    tint = KmbPrimary.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Text("File path not found.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                itemToPlay = null
+                                viewModel.openFile(context, playerItem)
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Open External", fontSize = 12.sp, color = KmbPrimary)
+                        }
+                        Button(
+                            onClick = { viewModel.shareFile(context, playerItem) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = KmbPrimary),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.Share, null, tint = Color(0xFF030A16), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF030A16))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Referral & VIP Pro Dialog

@@ -191,7 +191,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = "v4.0.10 • Fast & Secure Engine",
+                text = "v4.0.11 • Fast & Secure Engine",
                 style = MaterialTheme.typography.labelSmall.copy(
                     letterSpacing = 0.8.sp,
                     fontSize = 11.sp

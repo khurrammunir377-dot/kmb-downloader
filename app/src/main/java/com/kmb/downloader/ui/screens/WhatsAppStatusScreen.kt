@@ -206,6 +206,67 @@ fun WhatsAppStatusScreen(
                     containerColor = Color.Transparent
                 )
             )
+        },
+        bottomBar = {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .clickable { showDirectChatDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0D2818)),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, WhatsAppGreen),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(WhatsAppGreen),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Direct Chat (No Contact Save)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.5.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Message any WhatsApp number directly",
+                            fontSize = 11.5.sp,
+                            color = WhatsAppGreen
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(WhatsAppGreen)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "CHAT NOW",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF03150B)
+                        )
+                    }
+                }
+            }
         }
     ) { padding ->
         Column(
@@ -264,52 +325,6 @@ fun WhatsAppStatusScreen(
                             fontWeight = if (isBusiness) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = if (isBusiness) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Prominent Direct Chat Hero Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clickable { showDirectChatDialog = true },
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF101E17)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF25D366).copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(WhatsAppGreen),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Direct Chat (No Contact Save)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = WhatsAppGreen
-                        )
-                        Text(
-                            text = "Message any WhatsApp number directly without saving to contacts",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = "START 💬",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = WhatsAppGreen
                     )
                 }
             }

@@ -175,7 +175,13 @@ object DownloadHelper {
      * Builds a clean, highly reliable yt-dlp request.
      * Uses standard options that work across all platforms without 403 Forbidden issues.
      */
-    fun buildRequest(url: String, quality: String, outputDir: File, timeRange: String? = null): YoutubeDLRequest {
+    fun buildRequest(
+        url: String,
+        quality: String,
+        outputDir: File,
+        timeRange: String? = null,
+        youtubeClientOverride: String? = null
+    ): YoutubeDLRequest {
         val request = YoutubeDLRequest(url)
 
         // Standard output format template
@@ -205,8 +211,9 @@ object DownloadHelper {
             request.addOption("--merge-output-format", "mp4")
         }
 
-        // Pass mobile & web player client to prevent YouTube bot check / 403 blocks
-        request.addOption("--extractor-args", "youtube:player_client=android,web")
+        // Use VR/TV clients by default to bypass YouTube bot-check / PO-token blocks
+        val ytClient = youtubeClientOverride ?: "android_vr,tv"
+        request.addOption("--extractor-args", "youtube:player_client=$ytClient")
 
         // Reliability and speed options
         request.addOption("--no-playlist")
@@ -545,14 +552,19 @@ object DownloadHelper {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
+                val relPath = if (isAudio) "${Environment.DIRECTORY_MUSIC}/KMB Downloader" else "${Environment.DIRECTORY_MOVIES}/KMB Downloader"
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/KMBDownloader")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
 
-                val collectionUri = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val collectionUri = if (isAudio) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
                 val itemUri = resolver.insert(collectionUri, contentValues)
                 if (itemUri != null) {
                     resolver.openOutputStream(itemUri).use { outStream ->

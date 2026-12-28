@@ -388,10 +388,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mimeType)
+                clipData = android.content.ClipData.newRawUri("Media", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(intent, "Play with"))
+            val chooser = Intent.createChooser(intent, "Play with").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
         } catch (e: Exception) {
             _message.value = "No player found: ${e.message}"
         }
@@ -419,6 +424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     Intent(Intent.ACTION_SEND).apply {
                         type = mimeType
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newRawUri("Media", uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     },
                     "Share media"
