@@ -137,7 +137,7 @@ class DownloadService : Service() {
                 var locallyTrimmedNeeded = false
 
                 suspend fun runYtDlpWithRange(rangeArg: String?, ytClientOverride: String? = null) {
-                    val req = DownloadHelper.buildRequest(targetUrl, quality, internalOutputDir, rangeArg, ytClientOverride)
+                    val req = DownloadHelper.buildRequest(targetUrl, quality, internalOutputDir, rangeArg, ytClientOverride, this@DownloadService)
                     YoutubeDL.getInstance().execute(req, processId) { progress, _, line ->
                     // Maintain bounded log ring buffer
                     synchronized(logRingBuffer) {
@@ -198,19 +198,33 @@ class DownloadService : Service() {
                     )
                     if (isBotOr403) {
                         var recovered = false
-                        for (altClient in listOf("tv_embedded,ios,mweb", "mediaconnect,android_testsuite")) {
-                            try {
-                                Log.w(TAG, "YouTube bot/403 check detected, retrying with player_client=$altClient")
-                                updateNotification(notifId, itemId, "Retrying YouTube stream…", 0, indeterminate = true)
-                                DownloadTracker.updateStatus(itemId, "Retrying stream…")
-                                runYtDlpWithRange(timeRange, altClient)
-                                recovered = true
-                                break
-                            } catch (retryEx: Throwable) {
-                                Log.w(TAG, "YouTube retry ($altClient) failed: ${retryEx.message}")
+                        // Try updating yt-dlp first in case bundled version is stale
+                        try {
+                            updateNotification(notifId, itemId, "Updating download engine…", 0, indeterminate = true)
+                            DownloadTracker.updateStatus(itemId, "Updating engine…")
+                            YoutubeDL.getInstance().updateYoutubeDL(this@DownloadService, YoutubeDL.UpdateChannel._STABLE)
+                            runYtDlpWithRange(timeRange)
+                            recovered = true
+                        } catch (upEx: Throwable) {
+                            Log.w(TAG, "YouTube retry after update failed: ${upEx.message}")
+                        }
+                        if (!recovered) {
+                            for (altClient in listOf("tv_embedded,ios,mweb", "mediaconnect,android_testsuite")) {
+                                try {
+                                    Log.w(TAG, "YouTube bot/403 check detected, retrying with player_client=$altClient")
+                                    updateNotification(notifId, itemId, "Retrying YouTube stream…", 0, indeterminate = true)
+                                    DownloadTracker.updateStatus(itemId, "Retrying stream…")
+                                    runYtDlpWithRange(timeRange, altClient)
+                                    recovered = true
+                                    break
+                                } catch (retryEx: Throwable) {
+                                    Log.w(TAG, "YouTube retry ($altClient) failed: ${retryEx.message}")
+                                }
                             }
                         }
-                        if (!recovered) throw ytEx
+                        if (!recovered) {
+                            throw Exception("YouTube bot check — tap ⋮ Menu -> YouTube Sign-In")
+                        }
                     } else if (!timeRange.isNullOrBlank()) {
                         Log.w(TAG, "Section download failed (${ytEx.message}), retrying full download + local FFmpeg trim")
                         updateNotification(notifId, itemId, "Downloading full media to trim locally…", 0, indeterminate = true)

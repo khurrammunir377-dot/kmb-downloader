@@ -175,12 +175,17 @@ object DownloadHelper {
      * Builds a clean, highly reliable yt-dlp request.
      * Uses standard options that work across all platforms without 403 Forbidden issues.
      */
+    fun getYouTubeCookiesFile(context: Context): File {
+        return File(context.filesDir, "youtube_cookies.txt")
+    }
+
     fun buildRequest(
         url: String,
         quality: String,
         outputDir: File,
         timeRange: String? = null,
-        youtubeClientOverride: String? = null
+        youtubeClientOverride: String? = null,
+        context: Context? = null
     ): YoutubeDLRequest {
         val request = YoutubeDLRequest(url)
 
@@ -211,9 +216,16 @@ object DownloadHelper {
             request.addOption("--merge-output-format", "mp4")
         }
 
-        // Use VR/TV clients by default to bypass YouTube bot-check / PO-token blocks
-        val ytClient = youtubeClientOverride ?: "android_vr,tv"
-        request.addOption("--extractor-args", "youtube:player_client=$ytClient")
+        if (isYouTubeLink(url)) {
+            val cookieFile = context?.let { getYouTubeCookiesFile(it) }
+            if (cookieFile != null && cookieFile.exists() && cookieFile.length() > 30L) {
+                request.addOption("--cookies", cookieFile.absolutePath)
+            } else {
+                // Use VR/TV clients by default to bypass YouTube bot-check / PO-token blocks
+                val ytClient = youtubeClientOverride ?: "android_vr,tv"
+                request.addOption("--extractor-args", "youtube:player_client=$ytClient")
+            }
+        }
 
         // Reliability and speed options
         request.addOption("--no-playlist")
@@ -625,7 +637,13 @@ object DownloadHelper {
     }
 
     suspend fun updateEngine(context: Context): Result<String> {
-        return Result.success("Engine is up to date (managed via Google Play)")
+        return try {
+            val status = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE)
+            Result.success(status?.name ?: "Updated")
+        } catch (e: Exception) {
+            Log.e(TAG, "Engine update failed", e)
+            Result.failure(e)
+        }
     }
 
     fun cancelDownload(processId: String) {

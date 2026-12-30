@@ -65,6 +65,14 @@ class KmbApp : Application(), ImageLoaderFactory {
 
                 _initState.value = true
                 Log.i(TAG, "Engine ready for downloads!")
+
+                // Silently keep yt-dlp updated in background so YouTube/social extractors stay working
+                try {
+                    val status = YoutubeDL.getInstance().updateYoutubeDL(this@KmbApp, YoutubeDL.UpdateChannel._STABLE)
+                    Log.i(TAG, "Background yt-dlp update status: $status")
+                } catch (ue: Throwable) {
+                    Log.w(TAG, "Background yt-dlp update skipped: ${ue.message}")
+                }
             } catch (e: Throwable) {
                 Log.e(TAG, "YoutubeDL engine init failed: ${e.message}", e)
                 _initState.value = false

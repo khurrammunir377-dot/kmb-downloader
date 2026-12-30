@@ -153,6 +153,7 @@ fun HomeScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showYouTubePolicyDialog by remember { mutableStateOf(false) }
+    var showYouTubeSignInDialog by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var showReferralDialog by remember { mutableStateOf(false) }
     var itemToTrim by remember { mutableStateOf<DownloadItem?>(null) }
@@ -318,6 +319,26 @@ fun HomeScreen(
                                 }
                             )
                             HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Update Download Engine") },
+                                onClick = {
+                                    showMenu = false
+                                    viewModel.updateEngine()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = KmbPrimary)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("YouTube Sign-In (Fix Bot Error)") },
+                                onClick = {
+                                    showMenu = false
+                                    showYouTubeSignInDialog = true
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFFFF4444))
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Privacy Policy") },
                                 onClick = {
@@ -1036,7 +1057,7 @@ fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = KmbSecondary)
                     Spacer(Modifier.width(8.dp))
-                    Text("KMB Downloader v4.0.11", fontWeight = FontWeight.Bold)
+                    Text("KMB Downloader v4.0.12", fontWeight = FontWeight.Bold)
                 }
             },
             text = {
@@ -1305,6 +1326,79 @@ fun HomeScreen(
                             Text("Share", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF030A16))
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // YouTube WebView Sign-In Dialog (exports cookies.txt to bypass YouTube bot check)
+    if (showYouTubeSignInDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showYouTubeSignInDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .height(560.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF071426))
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("YouTube Sign-In", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                            Text("Sign in once, then tap Save Cookies", fontSize = 11.sp, color = KmbSecondary)
+                        }
+                        Button(
+                            onClick = {
+                                val cm = android.webkit.CookieManager.getInstance()
+                                val ytCookies = cm.getCookie("https://www.youtube.com").orEmpty()
+                                val googleCookies = cm.getCookie("https://accounts.google.com").orEmpty()
+                                val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+                                fun appendCookies(raw: String, domain: String) {
+                                    raw.split(";").forEach { part ->
+                                        val kv = part.trim().split("=", limit = 2)
+                                        if (kv.size == 2 && kv[0].isNotBlank()) {
+                                            sb.append("$domain\tTRUE\t/\tTRUE\t2147483647\t${kv[0].trim()}\t${kv[1].trim()}\n")
+                                        }
+                                    }
+                                }
+                                appendCookies(ytCookies, ".youtube.com")
+                                appendCookies(googleCookies, ".google.com")
+                                val file = com.kmb.downloader.download.DownloadHelper.getYouTubeCookiesFile(context)
+                                file.writeText(sb.toString())
+                                showYouTubeSignInDialog = false
+                                Toast.makeText(context, "YouTube cookies saved! Try downloading again.", Toast.LENGTH_LONG).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = KmbPrimary),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Save Cookies", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF030A16))
+                        }
+                        IconButton(onClick = { showYouTubeSignInDialog = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        }
+                    }
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                webViewClient = android.webkit.WebViewClient()
+                                loadUrl("https://m.youtube.com")
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
                 }
             }
         }
