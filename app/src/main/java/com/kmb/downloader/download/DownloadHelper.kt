@@ -217,6 +217,7 @@ object DownloadHelper {
         }
 
         if (isYouTubeLink(url)) {
+            request.addOption("-4")
             val cookieFile = context?.let { getYouTubeCookiesFile(it) }
             if (cookieFile != null && cookieFile.exists() && cookieFile.length() > 30L) {
                 request.addOption("--cookies", cookieFile.absolutePath)
@@ -433,6 +434,72 @@ object DownloadHelper {
         return candidates.firstOrNull { it.contains(".mp4", ignoreCase = true) || it.contains("/mp4-", ignoreCase = true) }
             ?: candidates.firstOrNull { it.contains(".m3u8", ignoreCase = true) }
             ?: candidates.firstOrNull()
+    }
+
+    /**
+     * Direct InnerTube API fallback for YouTube / YouTube Shorts when yt-dlp hits bot-check.
+     * Queries youtubei/v1/player using ANDROID_VR / IOS clients for a direct MP4 or HLS stream.
+     */
+    suspend fun resolveYouTubeStreamFallback(rawUrl: String): String? = withContext(Dispatchers.IO) {
+        val videoId = extractYouTubeVideoId(rawUrl) ?: return@withContext null
+        val clients = listOf(
+            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+            Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
+        )
+        for ((cName, cVer, ua) in clients) {
+            try {
+                val apiUrl = java.net.URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                val conn = (apiUrl.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("User-Agent", ua)
+                }
+                val body = """{"videoId":"$videoId","context":{"client":{"clientName":"$cName","clientVersion":"$cVer","hl":"en","gl":"US"}}}"""
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    conn.disconnect()
+                    continue
+                }
+                val resp = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+                val json = org.json.JSONObject(resp)
+                val streamingData = json.optJSONObject("streamingData") ?: continue
+                val hls = streamingData.optString("hlsManifestUrl")
+                if (hls.isNotBlank() && hls.startsWith("http")) {
+                    return@withContext hls
+                }
+                val formats = streamingData.optJSONArray("formats")
+                if (formats != null && formats.length() > 0) {
+                    // Pick highest quality progressive format with direct url
+                    for (i in formats.length() - 1 downTo 0) {
+                        val f = formats.optJSONObject(i) ?: continue
+                        val u = f.optString("url")
+                        if (u.isNotBlank() && u.startsWith("http")) {
+                            return@withContext u
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "InnerTube $cName fallback failed: ${e.message}")
+            }
+        }
+        null
+    }
+
+    private fun extractYouTubeVideoId(url: String): String? {
+        return try {
+            val uri = Uri.parse(url.trim())
+            when {
+                url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore("?").substringBefore("/").takeIf { it.isNotBlank() }
+                url.contains("/shorts/") -> url.substringAfter("/shorts/").substringBefore("?").substringBefore("/").takeIf { it.isNotBlank() }
+                else -> uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun unescapeHtmlAndJson(input: String): String {

@@ -318,6 +318,8 @@ class DownloadService : Service() {
                         targetUrl
                     } else if (url.contains("linkedin.com") || url.contains("lnkd.in") || url.contains("licdn.com")) {
                         DownloadHelper.resolveLinkedInVideoStream(url)
+                    } else if (DownloadHelper.isYouTubeLink(url)) {
+                        DownloadHelper.resolveYouTubeStreamFallback(url)
                     } else null
 
                     if (!fallbackDirectUrl.isNullOrBlank() && fallbackDirectUrl.startsWith("http")) {
